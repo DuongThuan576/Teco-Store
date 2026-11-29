@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { Brand, Category, Product, ProductLine } from '../types/api';
 import {
@@ -51,9 +51,42 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
   const selectedProductLineSlug = searchParams.get('series');
   const searchQuery = searchParams.get('q') || '';
 
-  const [sortOption, setSortOption] = useState<SortOption>('best');
-  const [selectedStorage, setSelectedStorage] = useState<string | null>(null);
-  const [selectedPriceRange, setSelectedPriceRange] = useState<string | null>(null);
+  const sortOption = (searchParams.get('sort') as SortOption) || 'best';
+  const selectedStorage = searchParams.get('storage') || null;
+  const selectedPriceRange = searchParams.get('price') || null;
+
+  const setSortOption = (val: SortOption) => {
+    const next = new URLSearchParams(searchParams);
+    if (val && val !== 'best') {
+      next.set('sort', val);
+    } else {
+      next.delete('sort');
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const setSelectedStorage = (val: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (val) {
+      next.set('storage', val);
+    } else {
+      next.delete('storage');
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const setSelectedPriceRange = (val: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (val) {
+      next.set('price', val);
+    } else {
+      next.delete('price');
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
 
   const isAllCategories = currentCategorySlug === 'all' || currentCategorySlug === 'tat-ca';
   const currentCategory = isAllCategories ? null : categories.find((c) => c.slug === currentCategorySlug);
@@ -264,28 +297,7 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
   // ================= PAGINATION LOGIC (16 sản phẩm / trang) =================
   const ITEMS_PER_PAGE = 16;
   const pageParam = parseInt(searchParams.get('page') || '1', 10);
-  const [currentPage, setCurrentPage] = useState<number>(() =>
-    Number.isNaN(pageParam) || pageParam < 1 ? 1 : pageParam,
-  );
-
-  // Đồng bộ với URL param ?page=
-  useEffect(() => {
-    const p = parseInt(searchParams.get('page') || '1', 10);
-    setCurrentPage(Number.isNaN(p) || p < 1 ? 1 : p);
-  }, [searchParams]);
-
-  // Tự động về trang 1 khi thay đổi bất kỳ bộ lọc, tìm kiếm hay danh mục nào
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [
-    currentCategorySlug,
-    selectedBrandSlug,
-    selectedProductLineSlug,
-    searchQuery,
-    selectedStorage,
-    selectedPriceRange,
-    sortOption,
-  ]);
+  const currentPage = Number.isNaN(pageParam) || pageParam < 1 ? 1 : pageParam;
 
   const totalPages = Math.ceil(filteredProducts.length / ITEMS_PER_PAGE);
   const safePage = Math.min(Math.max(1, currentPage), Math.max(1, totalPages));
@@ -297,7 +309,6 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
 
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages || newPage === safePage) return;
-    setCurrentPage(newPage);
     const next = new URLSearchParams(searchParams);
     if (newPage === 1) {
       next.delete('page');

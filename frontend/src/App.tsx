@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
-import { Brand, Category, Product, ProductVariant, CartItem, ProductLine, User, Order } from './types/api';
+import { BackendCart, Brand, Category, Product, ProductVariant, CartItem, ProductLine, User } from './types/api';
 import { authApi, brandsApi, categoriesApi, productLinesApi, productsApi, cartApi, getAccessToken, registerConfirmHandler } from './services/api';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -83,6 +83,35 @@ export const App: React.FC = () => {
 
   const cartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
 
+  const mapBackendCartToItems = (bCart?: BackendCart | null): CartItem[] => {
+    if (!bCart?.items) return [];
+    return bCart.items.map((item) => {
+      const mappedVariant: ProductVariant = {
+        _id: item.variantId,
+        sku: item.sku,
+        price: item.price,
+        stock: item.stock ?? 10,
+        color: item.color,
+        storage: item.storage,
+        images: item.image ? [item.image] : [],
+      };
+      return {
+        id: `${item.productId}-${item.sku}`,
+        product: {
+          _id: item.productId,
+          name: item.name,
+          slug: item.slug,
+          description: '',
+          images: item.image ? [item.image] : [],
+          isActive: true,
+          variants: [mappedVariant],
+        },
+        variant: mappedVariant,
+        quantity: item.quantity,
+      };
+    });
+  };
+
   // Đồng bộ giỏ hàng từ Backend MongoDB khi người dùng Customer đăng nhập
   useEffect(() => {
     if (currentUser && currentUser.role === 'customer') {
@@ -90,40 +119,7 @@ export const App: React.FC = () => {
         .getCart()
         .then((bCart) => {
           if (bCart?.items) {
-            setCartItems(
-              bCart.items.map((item) => ({
-                id: `${item.productId}-${item.sku}`,
-                product: {
-                  _id: item.productId,
-                  name: item.name,
-                  slug: item.slug,
-                  description: '',
-                  images: item.image ? [item.image] : [],
-                  isActive: true,
-                  variants: [
-                    {
-                      _id: item.variantId,
-                      sku: item.sku,
-                      price: item.price,
-                      stock: item.stock ?? 10,
-                      color: item.color,
-                      storage: item.storage,
-                      images: item.image ? [item.image] : [],
-                    },
-                  ],
-                },
-                variant: {
-                  _id: item.variantId,
-                  sku: item.sku,
-                  price: item.price,
-                  stock: item.stock ?? 10,
-                  color: item.color,
-                  storage: item.storage,
-                  images: item.image ? [item.image] : [],
-                },
-                quantity: item.quantity,
-              })),
-            );
+            setCartItems(mapBackendCartToItems(bCart));
           }
         })
         .catch(() => {});
@@ -265,40 +261,7 @@ export const App: React.FC = () => {
       await cartApi.addItem(product._id, primaryVar.sku, 1, primaryVar._id);
       const bCart = await cartApi.getCart();
       if (bCart?.items) {
-        setCartItems(
-          bCart.items.map((item) => ({
-            id: `${item.productId}-${item.sku}`,
-            product: {
-              _id: item.productId,
-              name: item.name,
-              slug: item.slug,
-              description: '',
-              images: item.image ? [item.image] : [],
-              isActive: true,
-              variants: [
-                {
-                  _id: item.variantId,
-                  sku: item.sku,
-                  price: item.price,
-                  stock: item.stock ?? 10,
-                  color: item.color,
-                  storage: item.storage,
-                  images: item.image ? [item.image] : [],
-                },
-              ],
-            },
-            variant: {
-              _id: item.variantId,
-              sku: item.sku,
-              price: item.price,
-              stock: item.stock ?? 10,
-              color: item.color,
-              storage: item.storage,
-              images: item.image ? [item.image] : [],
-            },
-            quantity: item.quantity,
-          })),
-        );
+        setCartItems(mapBackendCartToItems(bCart));
       }
 
       const variantLabel = primaryVar
@@ -565,44 +528,7 @@ export const App: React.FC = () => {
                   cartApi
                     .getCart()
                     .then((bCart) => {
-                      if (bCart?.items) {
-                        setCartItems(
-                          bCart.items.map((item) => ({
-                            id: `${item.productId}-${item.sku}`,
-                            product: {
-                              _id: item.productId,
-                              name: item.name,
-                              slug: item.slug,
-                              description: '',
-                              images: item.image ? [item.image] : [],
-                              isActive: true,
-                              variants: [
-                                {
-                                  _id: item.variantId,
-                                  sku: item.sku,
-                                  price: item.price,
-                                  stock: item.stock ?? 10,
-                                  color: item.color,
-                                  storage: item.storage,
-                                  images: item.image ? [item.image] : [],
-                                },
-                              ],
-                            },
-                            variant: {
-                              _id: item.variantId,
-                              sku: item.sku,
-                              price: item.price,
-                              stock: item.stock ?? 10,
-                              color: item.color,
-                              storage: item.storage,
-                              images: item.image ? [item.image] : [],
-                            },
-                            quantity: item.quantity,
-                          })),
-                        );
-                      } else {
-                        setCartItems([]);
-                      }
+                      setCartItems(mapBackendCartToItems(bCart));
                     })
                     .catch(() => setCartItems([]));
                 }}

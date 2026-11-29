@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Category, Product, User } from '../types/api';
 import { authApi } from '../services/api';
+import { CATEGORY_ICONS } from './HeroSection';
 
 interface HeaderProps {
   categories: Category[];
@@ -12,13 +13,6 @@ interface HeaderProps {
   currentUser?: User | null;
   onLogout?: () => void;
 }
-
-const CATEGORY_ICONS: Record<string, string> = {
-  phone: 'smartphone',
-  laptop: 'laptop_mac',
-  tablet: 'tablet_mac',
-  accessory: 'headphones',
-};
 
 export const Header: React.FC<HeaderProps> = ({
   categories,

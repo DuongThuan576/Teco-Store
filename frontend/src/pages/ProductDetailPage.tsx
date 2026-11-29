@@ -513,8 +513,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   return (
     <div className="w-full max-w-[1240px] mx-auto px-4 sm:px-margin-desktop py-space-sm">
-      {/* ================= BREADCRUMBS ================= */}
+      {/* ================= BACK BUTTON & BREADCRUMBS ================= */}
       <nav className="flex items-center space-x-2 text-xs text-text-secondary py-2 mb-2 flex-wrap">
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.length > 1) {
+              navigate(-1);
+            } else {
+              navigate('/');
+            }
+          }}
+          className="px-2.5 py-1 mr-1 rounded-lg bg-white border border-border-subtle hover:border-primary text-text-primary hover:text-primary font-bold transition-all inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+        >
+          <span className="material-symbols-outlined text-[15px]">arrow_back</span>
+          <span>Quay lại</span>
+        </button>
         <button
           type="button"
           onClick={() => navigate('/')}

@@ -11,7 +11,7 @@ interface HeroSectionProps {
 }
 
 // Map productType to Material icon
-const CATEGORY_ICONS: Record<string, string> = {
+export const CATEGORY_ICONS: Record<string, string> = {
   phone: 'smartphone',
   laptop: 'laptop_mac',
   tablet: 'tablet_mac',
@@ -111,26 +111,23 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     setActiveCategoryId(null);
                     onNavigateCategory(item.slug);
                   }}
-                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition-all text-sm font-medium ${
-                    isActive
-                      ? 'bg-red-50 text-red-600 font-semibold'
-                      : 'text-gray-800 hover:bg-slate-50 hover:text-red-600'
-                  }`}
+                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition-all text-sm font-medium ${isActive
+                    ? 'bg-red-50 text-red-600 font-semibold'
+                    : 'text-gray-800 hover:bg-slate-50 hover:text-red-600'
+                    }`}
                 >
                   <span className="flex items-center gap-2.5 truncate">
                     <span
-                      className={`material-symbols-outlined text-[20px] ${
-                        isActive ? 'text-red-600' : 'text-red-500'
-                      }`}
+                      className={`material-symbols-outlined text-[20px] ${isActive ? 'text-red-600' : 'text-red-500'
+                        }`}
                     >
                       {item.icon}
                     </span>
                     <span className="truncate">{item.name}</span>
                   </span>
                   <span
-                    className={`material-symbols-outlined text-[18px] transition-colors ${
-                      isActive ? 'text-red-600 font-bold' : 'text-gray-300'
-                    }`}
+                    className={`material-symbols-outlined text-[18px] transition-colors ${isActive ? 'text-red-600 font-bold' : 'text-gray-300'
+                      }`}
                   >
                     chevron_right
                   </span>

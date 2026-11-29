@@ -438,6 +438,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     }
   };
 
+  const isWithinVnpayWindow = (createdAt?: string): boolean => {
+    if (!createdAt) return false;
+    const createdMs = new Date(createdAt).getTime();
+    if (Number.isNaN(createdMs)) return false;
+    return Date.now() - createdMs < 15 * 60 * 1000;
+  };
+
   const handlePayVnpay = async (order: Order) => {
     setPayingOrderId(order._id);
     try {
@@ -1254,7 +1261,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     const canPayVnpay =
                       ord.paymentMethod === 'vnpay' &&
                       ord.paymentStatus === 'pending' &&
-                      ord.orderStatus === 'cho_xac_nhan';
+                      ord.orderStatus === 'cho_xac_nhan' &&
+                      isWithinVnpayWindow(ord.createdAt);
 
                     return (
                       <div
@@ -1733,7 +1741,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <div className="flex items-center justify-end gap-2.5 pt-1">
               {detailOrder.paymentMethod === 'vnpay' &&
                 detailOrder.paymentStatus === 'pending' &&
-                detailOrder.orderStatus === 'cho_xac_nhan' && (
+                detailOrder.orderStatus === 'cho_xac_nhan' &&
+                isWithinVnpayWindow(detailOrder.createdAt) && (
                   <button
                     type="button"
                     disabled={payingOrderId === detailOrder._id}
