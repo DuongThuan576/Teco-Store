@@ -17,6 +17,7 @@ import {
   CreateVariantDTO,
   CreateVnpayUrlResponse,
   CreateVoucherDTO,
+  ForgotPasswordDTO,
   LoginDTO,
   Order,
   PaginatedSessionsResponse,
@@ -26,6 +27,7 @@ import {
   ProductReviewsResponse,
   ProductVariant,
   RegisterDTO,
+  ResetPasswordDTO,
   Review,
   StaffOrderStatus,
   UpdateAddressDTO,
@@ -119,6 +121,8 @@ const AUTH_SKIP_REFRESH_ENDPOINTS = new Set([
   '/auth/register',
   '/auth/refresh',
   '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
 ]);
 
 async function fetchJson<T>(
@@ -305,6 +309,19 @@ export const authApi = {
     } finally {
       setAccessToken(null);
     }
+  },
+  forgotPassword: (dto: ForgotPasswordDTO) =>
+    fetchJson<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+  resetPassword: async (dto: ResetPasswordDTO) => {
+    const res = await fetchJson<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+    setAccessToken(null);
+    return res;
   },
   // Admin Session Management
   getSessions: (page = 1, limit = 10, userId?: string) => {

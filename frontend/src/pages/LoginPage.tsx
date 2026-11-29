@@ -20,6 +20,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const infoMessage = (location.state as { message?: string } | null)?.message || null;
 
   // If already logged in, redirect to /admin for staff/admin or / for customer
   if (currentUser) {
@@ -80,6 +81,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </p>
         </div>
 
+        {/* Info Message Alert (e.g. after Register or Reset Password) */}
+        {infoMessage && !error && (
+          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-primary text-xs font-semibold flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-[18px] shrink-0">
+              check_circle
+            </span>
+            <span>{infoMessage}</span>
+          </div>
+        )}
+
         {/* Error Alert */}
         {error && (
           <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-badge-discount text-xs flex items-center gap-2.5 animate-fadeIn">
@@ -114,16 +125,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <label className="text-xs font-bold text-text-primary">
                 Mật khẩu
               </label>
-              <a
-                href="#forgot"
-                onClick={(e) => {
-                  e.preventDefault();
-                  alert('Vui lòng liên hệ bộ phận hỗ trợ kỹ thuật TecoStore để lấy lại mật khẩu.');
-                }}
+              <Link
+                to="/forgot-password"
+                state={{ email }}
                 className="text-[11px] font-semibold text-primary hover:underline"
               >
                 Quên mật khẩu?
-              </a>
+              </Link>
             </div>
             <div className="relative">
               <span className="material-symbols-outlined text-[18px] text-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2">

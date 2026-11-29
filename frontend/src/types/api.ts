@@ -123,6 +123,15 @@ export interface ChangePasswordDTO {
   newPassword: string;
 }
 
+export interface ForgotPasswordDTO {
+  email: string;
+}
+
+export interface ResetPasswordDTO {
+  token: string;
+  newPassword: string;
+}
+
 export interface AuthResponse {
   message?: string;
   accessToken?: string;

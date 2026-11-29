@@ -10,6 +10,8 @@ import { ProductDetailPage } from './pages/ProductDetailPage';
 import { CartPage } from './pages/CartPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { AccountPage } from './pages/AccountPage';
 import { PaymentReturnPage } from './pages/PaymentReturnPage';
 import { AdminPortalPage } from './pages/AdminPortalPage';
@@ -558,6 +560,20 @@ export const App: React.FC = () => {
                 currentUser={currentUser}
                 onRegisterSuccess={() => {
                   showToast('Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay.');
+                }}
+              />
+            }
+          />
+
+          {/* 6b. Trang Quên mật khẩu & Đặt lại mật khẩu: /forgot-password & /reset-password */}
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route
+            path="/reset-password"
+            element={
+              <ResetPasswordPage
+                onResetSuccess={(msg) => {
+                  setCurrentUser(null);
+                  showToast(msg);
                 }}
               />
             }
