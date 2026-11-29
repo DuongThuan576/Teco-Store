@@ -468,7 +468,7 @@ export class AuthService {
 
         // 3. Token hết hạn sau 5 phút
         const expiresAt = new Date(
-            Date.now() + 5 * 60 * 1000,
+            Date.now() + 15 * 60 * 1000,
         );
 
         // 4. Vô hiệu hóa những yêu cầu reset cũ

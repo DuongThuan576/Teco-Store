@@ -86,7 +86,7 @@ export const ForgotPasswordPage: React.FC = () => {
                   schedule
                 </span>
                 <span>
-                  Lưu ý: Đường dẫn đặt lại mật khẩu trong email có hiệu lực trong vòng <strong>5 phút</strong>.
+                  Lưu ý: Đường dẫn đặt lại mật khẩu trong email có hiệu lực trong vòng <strong>15 phút</strong>.
                 </span>
               </div>
             </div>
