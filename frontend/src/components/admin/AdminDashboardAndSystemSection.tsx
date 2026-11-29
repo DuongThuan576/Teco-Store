@@ -34,13 +34,30 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewProps> = ({
 }) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState<boolean>(true);
+  const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
+  const [hoveredInventoryKey, setHoveredInventoryKey] = useState<
+    'abundant' | 'low' | 'out' | null
+  >(null);
+  const [hoveredOrderKey, setHoveredOrderKey] = useState<
+    'unapproved' | 'approved' | 'delivered' | 'cancelled' | null
+  >(null);
 
   useEffect(() => {
     let mounted = true;
     ordersApi
       .getAllOrdersManage()
       .then((res) => {
-        if (mounted) setOrders(Array.isArray(res) ? res : []);
+        if (!mounted) return;
+        const list = Array.isArray(res) ? res : [];
+        setOrders(list);
+        if (list.length > 0) {
+          const years = list
+            .map((o) => (o.createdAt ? new Date(o.createdAt).getFullYear() : NaN))
+            .filter((y) => !Number.isNaN(y));
+          if (years.length > 0) {
+            setSelectedYear(Math.max(...years));
+          }
+        }
       })
       .catch(() => {
         if (mounted) setOrders([]);
@@ -53,14 +70,90 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewProps> = ({
     };
   }, []);
 
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>([new Date().getFullYear()]);
+    orders.forEach((o) => {
+      if (o.createdAt) {
+        const y = new Date(o.createdAt).getFullYear();
+        if (!Number.isNaN(y)) yearSet.add(y);
+      }
+    });
+    return Array.from(yearSet).sort((a, b) => b - a);
+  }, [orders]);
+
   const stats = useMemo(() => {
     const validOrders = orders.filter(
       (o) => o.orderStatus !== 'da_huy' && o.orderStatus !== 'cancelled',
     );
     const revenue = validOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
-    const pendingOrders = orders.filter((o) => o.orderStatus === 'cho_xac_nhan').length;
+    const pendingOrders = orders.filter(
+      (o) => o.orderStatus === 'cho_xac_nhan' || o.orderStatus === 'pending',
+    ).length;
     const totalSkus = products.reduce((s, p) => s + (p.variants?.length || 0), 0);
     const lowStockProducts = products.filter((p) => getTotalStock(p) <= 10);
+
+    // 1. Dữ liệu biểu đồ cột doanh thu 12 tháng theo năm đã chọn
+    const monthlyRevenue = Array.from({ length: 12 }, (_, idx) => ({
+      month: idx + 1,
+      label: `T${idx + 1}`,
+      revenue: 0,
+      orderCount: 0,
+    }));
+
+    validOrders.forEach((o) => {
+      if (!o.createdAt) return;
+      const d = new Date(o.createdAt);
+      if (Number.isNaN(d.getTime())) return;
+      if (d.getFullYear() === selectedYear) {
+        const mIdx = d.getMonth();
+        monthlyRevenue[mIdx].revenue += o.totalAmount || 0;
+        monthlyRevenue[mIdx].orderCount += 1;
+      }
+    });
+
+    const maxMonthlyRevenue = Math.max(...monthlyRevenue.map((m) => m.revenue), 1);
+    const yearTotalRevenue = monthlyRevenue.reduce((s, m) => s + m.revenue, 0);
+    const peakMonth = [...monthlyRevenue].sort((a, b) => b.revenue - a.revenue)[0];
+
+    // 2. Dữ liệu biểu đồ tròn tình trạng tồn kho sản phẩm (Còn nhiều > 10, Sắp hết 1-10, Hết hàng = 0)
+    let abundantStockCount = 0;
+    let lowStockOnlyCount = 0;
+    let outOfStockCount = 0;
+
+    products.forEach((p) => {
+      const total = getTotalStock(p);
+      if (total <= 0) {
+        outOfStockCount += 1;
+      } else if (total <= 10) {
+        lowStockOnlyCount += 1;
+      } else {
+        abundantStockCount += 1;
+      }
+    });
+
+    // 3. Dữ liệu biểu đồ trạng thái đơn hàng
+    let unapprovedOrders = 0; // Chưa duyệt (Chờ xác nhận)
+    let approvedShippingOrders = 0; // Đã duyệt & Đang giao
+    let deliveredOrders = 0; // Đã giao thành công
+    let cancelledOrders = 0; // Đã hủy
+
+    orders.forEach((o) => {
+      const st = o.orderStatus;
+      if (st === 'cho_xac_nhan' || st === 'pending') {
+        unapprovedOrders += 1;
+      } else if (
+        st === 'da_xac_nhan' ||
+        st === 'dang_giao' ||
+        st === 'processing' ||
+        st === 'shipping'
+      ) {
+        approvedShippingOrders += 1;
+      } else if (st === 'da_giao' || st === 'delivered') {
+        deliveredOrders += 1;
+      } else if (st === 'da_huy' || st === 'cancelled') {
+        cancelledOrders += 1;
+      }
+    });
 
     return {
       revenue,
@@ -68,8 +161,339 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewProps> = ({
       pendingOrders,
       totalSkus,
       lowStockProducts,
+      monthlyRevenue,
+      maxMonthlyRevenue,
+      yearTotalRevenue,
+      peakMonth,
+      inventoryBreakdown: {
+        abundant: abundantStockCount,
+        low: lowStockOnlyCount,
+        out: outOfStockCount,
+        total: products.length,
+      },
+      orderStatusBreakdown: {
+        unapproved: unapprovedOrders,
+        approved: approvedShippingOrders,
+        delivered: deliveredOrders,
+        cancelled: cancelledOrders,
+        total: orders.length,
+      },
     };
-  }, [orders, products]);
+  }, [orders, products, selectedYear]);
+
+  const formatShortMillions = (val: number): string => {
+    if (val <= 0) return '0';
+    if (val >= 1_000_000_000) {
+      return `${(val / 1_000_000_000).toFixed(1).replace(/\.0$/, '')} tỷ`;
+    }
+    if (val >= 1_000_000) {
+      return `${(val / 1_000_000).toFixed(1).replace(/\.0$/, '')}tr`;
+    }
+    if (val >= 1_000) {
+      return `${Math.round(val / 1_000)}k`;
+    }
+    return String(val);
+  };
+
+  // Tính tỷ lệ cho biểu đồ tròn tồn kho sản phẩm
+  const invTotal = Math.max(stats.inventoryBreakdown.total, 1);
+  const invAbundantPct = Math.round((stats.inventoryBreakdown.abundant / invTotal) * 100);
+  const invLowPct = Math.round((stats.inventoryBreakdown.low / invTotal) * 100);
+  const invOutPct = Math.max(0, 100 - invAbundantPct - invLowPct);
+
+  const inventorySlices = [
+    {
+      key: 'abundant' as const,
+      label: 'Còn nhiều (> 10)',
+      shortLabel: 'Còn nhiều (>10)',
+      count: stats.inventoryBreakdown.abundant,
+      unit: 'SP',
+      pct: invAbundantPct,
+      color: '#10b981',
+      textColor: 'text-emerald-600',
+    },
+    {
+      key: 'low' as const,
+      label: 'Sắp hết (1 – 10)',
+      shortLabel: 'Sắp hết (1-10)',
+      count: stats.inventoryBreakdown.low,
+      unit: 'SP',
+      pct: invLowPct,
+      color: '#f59e0b',
+      textColor: 'text-amber-600',
+    },
+    {
+      key: 'out' as const,
+      label: 'Hết hàng (0)',
+      shortLabel: 'Hết hàng (0)',
+      count: stats.inventoryBreakdown.out,
+      unit: 'SP',
+      pct: invOutPct,
+      color: '#ef4444',
+      textColor: 'text-red-600',
+    },
+  ];
+  const activeInvSlice =
+    inventorySlices.find((s) => s.key === hoveredInventoryKey) || null;
+
+  // Tính tỷ lệ cho biểu đồ trạng thái đơn hàng
+  const ordTotal = Math.max(stats.orderStatusBreakdown.total, 1);
+  const ordDeliveredPct = Math.round((stats.orderStatusBreakdown.delivered / ordTotal) * 100);
+  const ordApprovedPct = Math.round((stats.orderStatusBreakdown.approved / ordTotal) * 100);
+  const ordUnapprovedPct = Math.round((stats.orderStatusBreakdown.unapproved / ordTotal) * 100);
+  const ordCancelledPct = Math.max(
+    0,
+    100 - ordDeliveredPct - ordApprovedPct - ordUnapprovedPct,
+  );
+
+  const orderSlices = [
+    {
+      key: 'unapproved' as const,
+      label: 'Chưa duyệt (Chờ xác nhận)',
+      shortLabel: 'Chưa duyệt',
+      count: stats.orderStatusBreakdown.unapproved,
+      unit: 'đơn',
+      pct: ordUnapprovedPct,
+      color: '#f59e0b',
+      textColor: 'text-amber-600',
+    },
+    {
+      key: 'approved' as const,
+      label: 'Đã duyệt & Đang giao',
+      shortLabel: 'Đã duyệt',
+      count: stats.orderStatusBreakdown.approved,
+      unit: 'đơn',
+      pct: ordApprovedPct,
+      color: '#2563eb',
+      textColor: 'text-blue-600',
+    },
+    {
+      key: 'delivered' as const,
+      label: 'Đã giao thành công',
+      shortLabel: 'Đã giao',
+      count: stats.orderStatusBreakdown.delivered,
+      unit: 'đơn',
+      pct: ordDeliveredPct,
+      color: '#10b981',
+      textColor: 'text-emerald-600',
+    },
+    {
+      key: 'cancelled' as const,
+      label: 'Đã hủy',
+      shortLabel: 'Đã hủy',
+      count: stats.orderStatusBreakdown.cancelled,
+      unit: 'đơn',
+      pct: ordCancelledPct,
+      color: '#ef4444',
+      textColor: 'text-red-600',
+    },
+  ];
+  const activeOrdSlice = orderSlices.find((s) => s.key === hoveredOrderKey) || null;
+
+  const renderInteractiveDonut = <T extends string>(
+    slices: Array<{
+      key: T;
+      label: string;
+      shortLabel: string;
+      count: number;
+      unit: string;
+      pct: number;
+      color: string;
+      textColor: string;
+    }>,
+    totalCount: number,
+    defaultUnitLabel: string,
+    hoveredKey: T | null,
+    onHoverKey: (key: T | null) => void,
+  ) => {
+    const cx = 60;
+    const cy = 60;
+    const outerR = 54;
+    const outerRHover = 57;
+    const innerR = 35;
+
+    // Tính góc chính xác (0° ở hướng 12 giờ, quay thuận chiều kim đồng hồ đến 360°)
+    const nonZeroSlices = slices.filter((s) => s.count > 0);
+    const rawTotal = nonZeroSlices.reduce((sum, s) => sum + s.count, 0);
+
+    // Đảm bảo lát cắt nhỏ vẫn có độ mở góc tối thiểu 8° để dễ trỏ chuột
+    const minAngle = nonZeroSlices.length > 1 ? 8 : 0;
+    const rawAngles = nonZeroSlices.map((s) => (s.count / Math.max(rawTotal, 1)) * 360);
+    const deficit = rawAngles.reduce(
+      (acc, a) => acc + (a < minAngle ? minAngle - a : 0),
+      0,
+    );
+    const surplusTotal = rawAngles.reduce(
+      (acc, a) => acc + (a > minAngle ? a - minAngle : 0),
+      0,
+    );
+
+    let currentAngle = 0;
+    const computedArcs = nonZeroSlices.map((slice, idx) => {
+      let sweep = rawAngles[idx];
+      if (deficit > 0 && surplusTotal > 0) {
+        if (sweep < minAngle) {
+          sweep = minAngle;
+        } else if (sweep > minAngle) {
+          sweep -= ((sweep - minAngle) / surplusTotal) * deficit;
+        }
+      }
+      const startAngle = currentAngle;
+      const endAngle =
+        idx === nonZeroSlices.length - 1 ? 360 : currentAngle + sweep;
+      currentAngle = endAngle;
+      return {
+        slice,
+        startAngle,
+        endAngle,
+      };
+    });
+
+    // Hàm tạo đường dẫn SVG hình quạt vành khăn (Donut Sector Path) chính xác tuyệt đối
+    const createDonutSectorPath = (
+      startDeg: number,
+      endDeg: number,
+      rOut: number,
+      rIn: number,
+    ): string => {
+      const clampedSpan = Math.min(endDeg - startDeg, 359.99);
+      const actualEndDeg = startDeg + clampedSpan;
+      const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+
+      const startOutX = cx + rOut * Math.cos(toRad(startDeg));
+      const startOutY = cy + rOut * Math.sin(toRad(startDeg));
+      const endOutX = cx + rOut * Math.cos(toRad(actualEndDeg));
+      const endOutY = cy + rOut * Math.sin(toRad(actualEndDeg));
+
+      const startInX = cx + rIn * Math.cos(toRad(actualEndDeg));
+      const startInY = cy + rIn * Math.sin(toRad(actualEndDeg));
+      const endInX = cx + rIn * Math.cos(toRad(startDeg));
+      const endInY = cy + rIn * Math.sin(toRad(startDeg));
+
+      const largeArcFlag = clampedSpan > 180 ? 1 : 0;
+
+      return [
+        `M ${startOutX} ${startOutY}`,
+        `A ${rOut} ${rOut} 0 ${largeArcFlag} 1 ${endOutX} ${endOutY}`,
+        `L ${startInX} ${startInY}`,
+        `A ${rIn} ${rIn} 0 ${largeArcFlag} 0 ${endInX} ${endInY}`,
+        'Z',
+      ].join(' ');
+    };
+
+    // Tính toán góc chuột bằng tọa độ cực (Polar Coordinates) để bắt chính xác 100% vị trí con trỏ
+    const handleSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+      if (computedArcs.length === 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const scaleX = 120 / rect.width;
+      const scaleY = 120 / rect.height;
+      const x = (e.clientX - rect.left) * scaleX - cx;
+      const y = (e.clientY - rect.top) * scaleY - cy;
+      const dist = Math.sqrt(x * x + y * y);
+
+      // Nếu trỏ chuột nằm ngoài vành khuyên hoặc ở lỗ tròn chính giữa thì bỏ chọn
+      if (dist < innerR - 4 || dist > outerRHover + 4) {
+        if (hoveredKey !== null) onHoverKey(null);
+        return;
+      }
+
+      // Đổi góc sang hệ 0° (hướng 12h) -> 360° thuận chiều kim đồng hồ
+      let deg = (Math.atan2(y, x) * 180) / Math.PI + 90;
+      if (deg < 0) deg += 360;
+
+      const matched = computedArcs.find(
+        (arc) => deg >= arc.startAngle && deg <= arc.endAngle,
+      );
+      const nextKey = matched ? matched.slice.key : null;
+      if (nextKey !== hoveredKey) {
+        onHoverKey(nextKey);
+      }
+    };
+
+    const activeSlice = slices.find((s) => s.key === hoveredKey) || null;
+
+    return (
+      <div className="relative w-36 h-36 flex items-center justify-center shrink-0 select-none">
+        {/* Tooltip nổi phía trên biểu đồ tròn khi trỏ chuột vào từng màu */}
+        {activeSlice && (
+          <div className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap bg-slate-900 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-lg flex items-center gap-1.5">
+            <span
+              className="w-2 h-2 shrink-0"
+              style={{ backgroundColor: activeSlice.color, borderRadius: '50%' }}
+            />
+            <span>
+              {activeSlice.label}: {activeSlice.count} {activeSlice.unit} ({activeSlice.pct}%)
+            </span>
+          </div>
+        )}
+
+        <svg
+          viewBox="0 0 120 120"
+          className="w-36 h-36 overflow-visible cursor-pointer"
+          onMouseMove={handleSvgMouseMove}
+          onMouseLeave={() => onHoverKey(null)}
+        >
+          {/* Vòng nền xám nếu chưa có dữ liệu */}
+          {computedArcs.length === 0 ? (
+            <path
+              d={createDonutSectorPath(0, 359.99, outerR, innerR)}
+              fill="#f1f5f9"
+            />
+          ) : (
+            computedArcs.map(({ slice, startAngle, endAngle }) => {
+              const isHovered = hoveredKey === slice.key;
+              const isDimmed = hoveredKey !== null && !isHovered;
+              return (
+                <path
+                  key={slice.key}
+                  d={createDonutSectorPath(
+                    startAngle,
+                    endAngle,
+                    isHovered ? outerRHover : outerR,
+                    innerR,
+                  )}
+                  fill={slice.color}
+                  stroke="#ffffff"
+                  strokeWidth={computedArcs.length > 1 ? 1.2 : 0}
+                  className="transition-all duration-150"
+                  style={{ opacity: isDimmed ? 0.45 : 1 }}
+                />
+              );
+            })
+          )}
+        </svg>
+
+        {/* Nội dung ở tâm vòng tròn tự động đổi theo phần màu đang trỏ chuột */}
+        <div
+          className="pointer-events-none absolute w-16 h-16 bg-white flex flex-col items-center justify-center text-center px-1"
+          style={{ borderRadius: '50%' }}
+        >
+          {activeSlice ? (
+            <>
+              <span className={`text-sm font-black leading-none ${activeSlice.textColor}`}>
+                {activeSlice.count} {activeSlice.unit}
+              </span>
+              <span className="text-[9px] font-extrabold text-slate-700 mt-0.5 leading-tight line-clamp-1">
+                {activeSlice.shortLabel}
+              </span>
+              <span className={`text-[9px] font-bold ${activeSlice.textColor}`}>
+                ({activeSlice.pct}%)
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-lg font-black text-slate-900 leading-none">
+                {totalCount}
+              </span>
+              <span className="text-[10px] font-bold text-slate-400 mt-0.5">
+                {defaultUnitLabel}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -148,6 +572,421 @@ export const AdminOverviewDashboard: React.FC<AdminOverviewProps> = ({
           >
             Kiểm tra tồn kho SKU →
           </button>
+        </div>
+      </div>
+
+      {/* ================= 3 BIỂU ĐỒ TRỰC QUAN: DOANH THU THÁNG, TỒN KHO, TRẠNG THÁI ĐƠN ================= */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 text-xs">
+        {/* 1. BIỂU ĐỒ CỘT DOANH THU THEO THÁNG (7 CỘT) */}
+        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]">bar_chart</span>
+                </span>
+                <h3 className="font-extrabold text-sm text-slate-900">
+                  Biểu đồ doanh thu theo tháng ({selectedYear})
+                </h3>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Tổng doanh thu năm {selectedYear}:{' '}
+                <strong className="text-blue-600 font-extrabold">
+                  {formatVndPrice(stats.yearTotalRevenue)}
+                </strong>
+                {stats.peakMonth && stats.peakMonth.revenue > 0 && (
+                  <span className="ml-2 text-slate-400">
+                    • Cao nhất: <strong>{stats.peakMonth.label}</strong> (
+                    {formatShortMillions(stats.peakMonth.revenue)})
+                  </span>
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-slate-500">Năm:</span>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="h-8 px-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-800 text-xs outline-none focus:border-blue-500 cursor-pointer"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Khu vực vẽ biểu đồ cột 12 tháng */}
+          <div className="pt-4 pb-1">
+            <div className="relative h-56 flex items-end justify-between gap-1.5 sm:gap-2.5 px-2 pt-7 border-b border-slate-200">
+              {/* Các đường kẻ ngang tham chiếu */}
+              <div className="absolute inset-x-0 top-7 bottom-0 flex flex-col justify-between pointer-events-none">
+                <div className="border-b border-dashed border-slate-100 w-full flex justify-end">
+                  <span className="text-[9px] text-slate-400 -mt-3.5 bg-white px-1">
+                    {formatShortMillions(stats.maxMonthlyRevenue)}
+                  </span>
+                </div>
+                <div className="border-b border-dashed border-slate-100 w-full flex justify-end">
+                  <span className="text-[9px] text-slate-400 -mt-3.5 bg-white px-1">
+                    {formatShortMillions(Math.round(stats.maxMonthlyRevenue / 2))}
+                  </span>
+                </div>
+                <div className="w-full" />
+              </div>
+
+              {stats.monthlyRevenue.map((item) => {
+                const heightPercent =
+                  item.revenue > 0
+                    ? Math.max(Math.round((item.revenue / stats.maxMonthlyRevenue) * 100), 8)
+                    : 0;
+                return (
+                  <div
+                    key={item.month}
+                    className="relative z-10 flex-1 h-full flex flex-col items-center justify-end group"
+                  >
+                    {/* Tooltip chi tiết khi hover */}
+                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity absolute -top-9 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap bg-slate-900 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-lg">
+                      Tháng {item.month}: {formatVndPrice(item.revenue)} ({item.orderCount} đơn)
+                    </div>
+
+                    {/* Nhãn giá trị trên đầu cột */}
+                    <span
+                      className={`text-[9px] font-extrabold mb-1 transition-all ${
+                        item.revenue > 0 ? 'text-blue-600' : 'text-slate-300'
+                      }`}
+                    >
+                      {item.revenue > 0 ? formatShortMillions(item.revenue) : '0'}
+                    </span>
+
+                    {/* Thanh cột */}
+                    <div className="w-full max-w-[30px] h-[165px] flex items-end justify-center bg-slate-50/80 rounded-t-lg overflow-hidden">
+                      <div
+                        style={{ height: `${heightPercent}%` }}
+                        className={`w-full rounded-t-lg transition-all duration-500 ${
+                          item.revenue > 0
+                            ? 'bg-gradient-to-t from-[#005ab6] to-[#3b82f6] group-hover:from-[#0B3B78] group-hover:to-[#005ab6] shadow-xs'
+                            : 'h-[3px] bg-slate-200'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Nhãn trục hoành T1 -> T12 */}
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 px-2 pt-2">
+              {stats.monthlyRevenue.map((item) => (
+                <div
+                  key={item.month}
+                  className={`flex-1 text-center text-[10px] font-bold ${
+                    item.revenue > 0 ? 'text-slate-800' : 'text-slate-400'
+                  }`}
+                >
+                  {item.label}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block" />
+              Doanh thu tính trên các đơn hàng hợp lệ (không tính đơn đã hủy)
+            </span>
+            <span className="font-semibold text-slate-700">Đơn vị: VNĐ</span>
+          </div>
+        </div>
+
+        {/* 2. CỘT PHẢI (5 CỘT): BIỂU ĐỒ TRÒN TỒN KHO SẢN PHẨM & BIỂU ĐỒ TRẠNG THÁI ĐƠN HÀNG */}
+        <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-5">
+          {/* 2A. BIỂU ĐỒ TRÒN TÌNH TRẠNG TỒN KHO SẢN PHẨM */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]">pie_chart</span>
+                </span>
+                <div>
+                  <h3 className="font-extrabold text-sm text-slate-900">
+                    Tỷ lệ tồn kho sản phẩm
+                  </h3>
+                  <p className="text-[10px] text-slate-400">
+                    Phân bổ theo tổng tồn kho SKU của từng sản phẩm
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateSection('/admin/inventory')}
+                className="text-[11px] text-blue-600 hover:underline font-bold cursor-pointer"
+              >
+                Chi tiết kho →
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-5">
+              {/* Vòng tròn Donut Tồn kho có tương tác trỏ chuột */}
+              {renderInteractiveDonut(
+                inventorySlices,
+                stats.inventoryBreakdown.total,
+                'Sản phẩm',
+                hoveredInventoryKey,
+                setHoveredInventoryKey,
+              )}
+
+              {/* Chú giải 3 nhóm tồn kho */}
+              <div className="flex-1 w-full space-y-2.5">
+                <div
+                  onMouseEnter={() => setHoveredInventoryKey('abundant')}
+                  onMouseLeave={() => setHoveredInventoryKey(null)}
+                  className={`flex items-center justify-between p-2 rounded-xl border transition-all cursor-pointer ${
+                    activeInvSlice?.key === 'abundant'
+                      ? 'bg-emerald-100/80 border-emerald-400 shadow-xs scale-[1.01]'
+                      : 'bg-emerald-50/60 border-emerald-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-3 h-3 bg-emerald-500 shrink-0"
+                      style={{ borderRadius: '50%' }}
+                    />
+                    <div>
+                      <span className="font-bold text-slate-800 block leading-tight">
+                        Còn nhiều (&gt; 10)
+                      </span>
+                      <span className="text-[10px] text-slate-500">Đủ hàng kinh doanh</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-extrabold text-emerald-700 text-xs">
+                      {stats.inventoryBreakdown.abundant} SP
+                    </span>
+                    <span className="block text-[10px] font-bold text-emerald-600">
+                      {invAbundantPct}%
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  onMouseEnter={() => setHoveredInventoryKey('low')}
+                  onMouseLeave={() => setHoveredInventoryKey(null)}
+                  className={`flex items-center justify-between p-2 rounded-xl border transition-all cursor-pointer ${
+                    activeInvSlice?.key === 'low'
+                      ? 'bg-amber-100/80 border-amber-400 shadow-xs scale-[1.01]'
+                      : 'bg-amber-50/60 border-amber-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-3 h-3 bg-amber-500 shrink-0"
+                      style={{ borderRadius: '50%' }}
+                    />
+                    <div>
+                      <span className="font-bold text-slate-800 block leading-tight">
+                        Sắp hết (1 – 10)
+                      </span>
+                      <span className="text-[10px] text-slate-500">Cần nhập thêm hàng</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-extrabold text-amber-700 text-xs">
+                      {stats.inventoryBreakdown.low} SP
+                    </span>
+                    <span className="block text-[10px] font-bold text-amber-600">
+                      {invLowPct}%
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  onMouseEnter={() => setHoveredInventoryKey('out')}
+                  onMouseLeave={() => setHoveredInventoryKey(null)}
+                  className={`flex items-center justify-between p-2 rounded-xl border transition-all cursor-pointer ${
+                    activeInvSlice?.key === 'out'
+                      ? 'bg-red-100/80 border-red-400 shadow-xs scale-[1.01]'
+                      : 'bg-red-50/60 border-red-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-3 h-3 bg-red-500 shrink-0"
+                      style={{ borderRadius: '50%' }}
+                    />
+                    <div>
+                      <span className="font-bold text-slate-800 block leading-tight">
+                        Hết hàng (0)
+                      </span>
+                      <span className="text-[10px] text-slate-500">Tạm ngừng đặt mua</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-extrabold text-red-700 text-xs">
+                      {stats.inventoryBreakdown.out} SP
+                    </span>
+                    <span className="block text-[10px] font-bold text-red-600">
+                      {invOutPct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2B. BIỂU ĐỒ TRẠNG THÁI ĐƠN HÀNG (CHƯA DUYỆT / ĐÃ DUYỆT / ĐÃ GIAO / ĐÃ HỦY) */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]">donut_large</span>
+                </span>
+                <div>
+                  <h3 className="font-extrabold text-sm text-slate-900">
+                    Biểu đồ trạng thái đơn hàng
+                  </h3>
+                  <p className="text-[10px] text-slate-400">
+                    Trỏ chuột vào từng vùng màu để xem chi tiết
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateSection('/admin/orders')}
+                className="text-[11px] text-blue-600 hover:underline font-bold cursor-pointer"
+              >
+                Quản lý đơn →
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-5">
+              {/* Vòng tròn Donut Đơn hàng có tương tác trỏ chuột */}
+              {renderInteractiveDonut(
+                orderSlices,
+                stats.orderStatusBreakdown.total,
+                'Tổng đơn',
+                hoveredOrderKey,
+                setHoveredOrderKey,
+              )}
+
+              {/* Thanh tiến độ & chú giải từng trạng thái đơn */}
+              <div className="flex-1 w-full space-y-2.5">
+                {/* Chưa duyệt / Chờ xác nhận */}
+                <div
+                  onMouseEnter={() => setHoveredOrderKey('unapproved')}
+                  onMouseLeave={() => setHoveredOrderKey(null)}
+                  className={`p-1.5 rounded-xl transition-all cursor-pointer space-y-1 ${
+                    activeOrdSlice?.key === 'unapproved' ? 'bg-amber-50' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="flex items-center gap-1.5 font-bold text-slate-700">
+                      <span
+                        className="w-2.5 h-2.5 bg-amber-500"
+                        style={{ borderRadius: '50%' }}
+                      />
+                      Chưa duyệt (Chờ xác nhận)
+                    </span>
+                    <span className="font-extrabold text-amber-600">
+                      {stats.orderStatusBreakdown.unapproved} đơn ({ordUnapprovedPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 rounded-full transition-all"
+                      style={{ width: `${ordUnapprovedPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Đã duyệt & Đang giao */}
+                <div
+                  onMouseEnter={() => setHoveredOrderKey('approved')}
+                  onMouseLeave={() => setHoveredOrderKey(null)}
+                  className={`p-1.5 rounded-xl transition-all cursor-pointer space-y-1 ${
+                    activeOrdSlice?.key === 'approved' ? 'bg-blue-50' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="flex items-center gap-1.5 font-bold text-slate-700">
+                      <span
+                        className="w-2.5 h-2.5 bg-blue-600"
+                        style={{ borderRadius: '50%' }}
+                      />
+                      Đã duyệt &amp; Đang giao
+                    </span>
+                    <span className="font-extrabold text-blue-600">
+                      {stats.orderStatusBreakdown.approved} đơn ({ordApprovedPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-blue-600 rounded-full transition-all"
+                      style={{ width: `${ordApprovedPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Đã giao thành công */}
+                <div
+                  onMouseEnter={() => setHoveredOrderKey('delivered')}
+                  onMouseLeave={() => setHoveredOrderKey(null)}
+                  className={`p-1.5 rounded-xl transition-all cursor-pointer space-y-1 ${
+                    activeOrdSlice?.key === 'delivered' ? 'bg-emerald-50' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="flex items-center gap-1.5 font-bold text-slate-700">
+                      <span
+                        className="w-2.5 h-2.5 bg-emerald-500"
+                        style={{ borderRadius: '50%' }}
+                      />
+                      Đã giao thành công
+                    </span>
+                    <span className="font-extrabold text-emerald-600">
+                      {stats.orderStatusBreakdown.delivered} đơn ({ordDeliveredPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 rounded-full transition-all"
+                      style={{ width: `${ordDeliveredPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Đã hủy */}
+                <div
+                  onMouseEnter={() => setHoveredOrderKey('cancelled')}
+                  onMouseLeave={() => setHoveredOrderKey(null)}
+                  className={`p-1.5 rounded-xl transition-all cursor-pointer space-y-1 ${
+                    activeOrdSlice?.key === 'cancelled' ? 'bg-red-50' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="flex items-center gap-1.5 font-bold text-slate-700">
+                      <span
+                        className="w-2.5 h-2.5 bg-red-500"
+                        style={{ borderRadius: '50%' }}
+                      />
+                      Đã hủy
+                    </span>
+                    <span className="font-extrabold text-red-600">
+                      {stats.orderStatusBreakdown.cancelled} đơn ({ordCancelledPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-red-500 rounded-full transition-all"
+                      style={{ width: `${ordCancelledPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
