@@ -3,6 +3,8 @@ import { Param, Patch, Controller, Post, Body, HttpCode, HttpStatus, Req, UseGua
  } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { RegisterDTO } from './register.dto';
+import { ForgotPasswordDto } from './forgot-password.dto';
+import { ResetPasswordDto } from './reset-password.dto';
 import { LoginDTO } from './login.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import type { AuthenticatedRequest } from './guards/jwt-auth.guard';
@@ -13,6 +15,7 @@ import { PoliciesGuard } from './authorization/policies/guards/policies.guard';
 import { CheckPolicies } from './authorization/policies/decorators/check-policies.decorator';
 import { Action } from './authorization/enums/action.enum';
 import { Subject } from './authorization/enums/subject.enum';
+
 
 @Controller('auth')
 export class AuthController {
@@ -163,7 +166,22 @@ export class AuthController {
         );
     }
 
+    //Quên mật khẩu
+    @Post('forgot-password')
+    @HttpCode(HttpStatus.OK)
+    forgotPassword(
+        @Body() dto: ForgotPasswordDto,
+    ) {
+        return this.authService.forgotPassword(dto);
+    }
 
 
+    @Post('reset-password')
+    @HttpCode(HttpStatus.OK)
+    resetPassword(
+        @Body() dto: ResetPasswordDto,
+    ) {
+        return this.authService.resetPassword(dto);
+    }
 
 }

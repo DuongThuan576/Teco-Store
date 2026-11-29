@@ -11,8 +11,14 @@ import { LoginDTO } from './login.dto';
 import { UserRole } from './user-role.enum';
 import { JwtService } from '@nestjs/jwt';
 import { AuthSession } from './schemas/auth-session.schema';
+import { PasswordReset } from './schemas/password-reset.schema';
+import { ForgotPasswordDto } from './forgot-password.dto';
+import { MailService } from './mail.service';
 
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
 
+import { ResetPasswordDto } from './reset-password.dto';
 
 @Injectable()
 export class AuthService {
@@ -23,7 +29,15 @@ export class AuthService {
         private readonly jwtService:JwtService,
 
         @InjectModel(AuthSession.name)
-        private readonly authSessionModel:Model<AuthSession>
+        private readonly authSessionModel:Model<AuthSession>,
+
+        @InjectModel(PasswordReset.name)
+        private readonly passwordResetModel: Model<PasswordReset>,
+        
+        private readonly mailService: MailService,
+
+        @InjectConnection()
+        private readonly connection: Connection,
     ){}
 
     //Đăng ký
@@ -437,6 +451,184 @@ export class AuthService {
             sessionId: String(updated._id),
             userId: String(updated.userId),
             revokedAt: updated.revokedAt,
+        };
+    }
+
+    //Tạo token reset pass
+    private async createPasswordResetToken(
+        userId: Types.ObjectId,
+    ): Promise<string> {
+        // 1. Sinh token ngẫu nhiên 32 byte
+        const resetToken = randomBytes(32).toString('hex');
+
+        // 2. Hash token bằng SHA-256
+        const tokenHash = createHash('sha256')
+            .update(resetToken)
+            .digest('hex');
+
+        // 3. Token hết hạn sau 5 phút
+        const expiresAt = new Date(
+            Date.now() + 5 * 60 * 1000,
+        );
+
+        // 4. Vô hiệu hóa những yêu cầu reset cũ
+        await this.passwordResetModel.deleteMany({
+            userId,
+        });
+
+        // 5. Chỉ lưu bản hash vào MongoDB
+        await this.passwordResetModel.create({
+            userId,
+            tokenHash,
+            expiresAt,
+            usedAt: null,
+        });
+
+        // Chỉ trả token gốc cho logic gửi email nội bộ
+        return resetToken;
+    }
+
+
+    async forgotPassword(dto: ForgotPasswordDto) {
+        const message =
+            'Nếu email đã được đăng ký và tài khoản đang hoạt động, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.';
+
+        const email = dto.email.trim().toLowerCase();
+
+        const user = await this.userModel.findOne({
+            email,
+            status: 'active',
+    });
+
+        // Không tiết lộ email có tồn tại hay không
+        if (!user) {
+            return { message };
+        }
+
+        // Hàm private đã viết ở bài 17.2
+        const resetToken =
+            await this.createPasswordResetToken(user._id);
+
+        try {
+            await this.mailService.sendPasswordResetEmail(
+            user.email,
+            resetToken,
+            );
+        } catch (error) {
+            // Không đưa token hay nội dung email vào log
+            console.error('Không thể gửi email đặt lại mật khẩu');
+
+            // Không tiết lộ sự tồn tại của tài khoản
+            return { message };
+        }
+
+        return { message };
+    }
+
+    //hàm reset pass
+    async resetPassword(dto: ResetPasswordDto) {
+        // 1. Kiểm tra định dạng Reset Token
+        if (!/^[a-f0-9]{64}$/i.test(dto.token)) {
+            throw new BadRequestException(
+            'Reset Token không hợp lệ',
+            );
+        }
+
+        // 2. Kiểm tra mật khẩu mới
+        if (
+            Buffer.byteLength(dto.newPassword, 'utf8') > 72
+        ) {
+            throw new BadRequestException(
+            'Mật khẩu không được vượt quá 72 byte UTF-8',
+            );
+        }
+
+        // 3. Hash Reset Token trước khi tìm trong DB
+        const tokenHash = createHash('sha256')
+            .update(dto.token)
+            .digest('hex');
+
+        // 4. Tạo bcrypt hash trước Transaction
+        const hashedPassword = await bcrypt.hash(
+            dto.newPassword,
+            12,
+        );
+
+        // 5. Transaction đảm bảo các thay đổi nhất quán
+        await this.connection.transaction(async (session) => {
+            const now = new Date();
+
+            // Kiểm tra và đánh dấu token đã sử dụng
+            const resetRequest = await this.passwordResetModel
+                .findOneAndUpdate(
+                    {
+                    tokenHash,
+                    usedAt: null,
+                    expiresAt: { $gt: now },
+                    },
+                    {
+                    $set: { usedAt: now },
+                    },
+                    {
+                    session,
+                    returnDocument: 'after',
+                    },
+                )
+                .exec();
+
+            if (!resetRequest) {
+                throw new BadRequestException(
+                    'Reset Token đã hết hạn hoặc đã được sử dụng',
+                );
+            }
+
+            // Đổi mật khẩu và vô hiệu hóa Access Token cũ
+            const updatedUser = await this.userModel
+                .findOneAndUpdate(
+                    {
+                    _id: resetRequest.userId,
+                    status: 'active',
+                    },
+                    {
+                    $set: { password: hashedPassword },
+                    $inc: { tokenVersion: 1 },
+                    },
+                    {
+                    session,
+                    returnDocument: 'after',
+                    runValidators: true,
+                    },
+                )
+                .exec();
+
+            if (!updatedUser) {
+                throw new BadRequestException(
+                    'Yêu cầu đặt lại mật khẩu không hợp lệ',
+                );
+            }
+
+            // Thu hồi toàn bộ Refresh Sessions
+            await this.authSessionModel.updateMany(
+                {
+                    userId: resetRequest.userId,
+                    revokedAt: null,
+                },
+                {
+                    $set: { revokedAt: now },
+                },
+                { session },
+            );
+
+            // Xóa tất cả Reset Token còn lại của tài khoản
+            await this.passwordResetModel.deleteMany(
+                { userId: resetRequest.userId },
+                { session },
+            );
+        });
+
+        return {
+            message:
+                'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.',
         };
     }
 

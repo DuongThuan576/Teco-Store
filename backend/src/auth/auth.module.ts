@@ -11,6 +11,8 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AuthSessionSchema, AuthSession } from './schemas/auth-session.schema';
 import { AbilityFactory } from './authorization/ability/ability.factory';
 import { PoliciesGuard } from './authorization/policies/guards/policies.guard';
+import { PasswordResetSchema, PasswordReset } from './schemas/password-reset.schema';
+import { MailService } from './mail.service';
 
 @Module({
   imports: [
@@ -23,6 +25,10 @@ import { PoliciesGuard } from './authorization/policies/guards/policies.guard';
         name: AuthSession.name,
         schema: AuthSessionSchema,
       },
+      {
+        name: PasswordReset.name,
+        schema: PasswordResetSchema,
+      }
     ]),
 
     JwtModule.registerAsync({
@@ -41,7 +47,7 @@ import { PoliciesGuard } from './authorization/policies/guards/policies.guard';
       },
     }),
   ],
-  providers: [AuthService, JwtAuthGuard, PoliciesGuard, AbilityFactory],
+  providers: [AuthService, MailService, JwtAuthGuard, PoliciesGuard, AbilityFactory],
   controllers: [AuthController],
   exports: [
     AuthService,
