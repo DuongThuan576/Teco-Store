@@ -89,23 +89,66 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
   };
 
   const isAllCategories = currentCategorySlug === 'all' || currentCategorySlug === 'tat-ca';
-  const currentCategory = isAllCategories ? null : categories.find((c) => c.slug === currentCategorySlug);
+  const currentCategory = isAllCategories
+    ? null
+    : categories.find((c) => c.slug === currentCategorySlug);
   const categoryTitle = isAllCategories
-    ? searchQuery ? `Kết quả tìm kiếm cho "${searchQuery}"` : 'Tất cả sản phẩm'
+    ? searchQuery
+      ? `Kết quả tìm kiếm cho "${searchQuery}"`
+      : 'Tất cả sản phẩm'
     : currentCategory?.name || 'Danh mục sản phẩm';
 
-  // Sub-categories if any
-  const childCategoryIds = useMemo(() => {
-    if (!currentCategory) return [];
-    return categories
-      .filter((c) => c.parentId === currentCategory._id)
-      .map((c) => c._id);
-  }, [categories, currentCategory]);
+  // Lấy toàn bộ ID danh mục cha và đệ quy tất cả danh mục con các cấp
+  const getCategoryTreeIds = (rootCatId: string): string[] => {
+    const ids = new Set<string>([rootCatId]);
+    const addChildren = (parentId: string) => {
+      categories.forEach((c) => {
+        if (c.parentId === parentId && !ids.has(c._id)) {
+          ids.add(c._id);
+          addChildren(c._id);
+        }
+      });
+    };
+    addChildren(rootCatId);
+    return Array.from(ids);
+  };
 
   const targetCategoryIds = useMemo(() => {
     if (!currentCategory) return [];
-    return [currentCategory._id, ...childCategoryIds];
-  }, [currentCategory, childCategoryIds]);
+    return getCategoryTreeIds(currentCategory._id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCategory, categories]);
+
+  // Kiểm tra 1 sản phẩm có thuộc tập danh mục hay không (qua categoryId trực tiếp hoặc qua productLineId)
+  const productMatchesCategoryIds = (p: Product, catIds: string[]): boolean => {
+    if (catIds.length === 0) return true;
+    if (p.categoryId && catIds.includes(p.categoryId)) return true;
+    if (p.productLineId) {
+      const pl = productLines.find((item) => item._id === p.productLineId);
+      if (pl && catIds.includes(pl.categoryId)) return true;
+    }
+    return false;
+  };
+
+  // Kiểm tra 1 sản phẩm có thuộc thương hiệu hay không (qua brandId, productLineId hoặc tên)
+  const productMatchesBrandSlug = (p: Product, bSlug: string | null): boolean => {
+    if (!bSlug) return true;
+    const brandObj = brands.find((b) => b.slug === bSlug);
+    if (brandObj) {
+      if (p.brandId === brandObj._id) return true;
+      if (p.productLineId) {
+        const pl = productLines.find((item) => item._id === p.productLineId);
+        if (pl && pl.brandId === brandObj._id) return true;
+      }
+      return false;
+    }
+    return p.name.toLowerCase().includes(bSlug.toLowerCase());
+  };
+
+  // Danh sách danh mục gốc để hiển thị trên thanh lọc kết hợp
+  const categoryPills = useMemo(() => {
+    return categories.filter((c) => !c.parentId && c.productType !== 'test');
+  }, [categories]);
 
   // Brands directly from backend API
   const brandPills = useMemo(() => {
@@ -129,22 +172,62 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
     { label: 'Trên 20 triệu', value: '>20' },
   ];
 
+  // Chọn danh mục: giữ nguyên các lựa chọn bộ lọc khác (brand, price, storage, sort, q)
+  const handleCategorySelect = (catSlug: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('page');
+
+    const targetSlug =
+      !catSlug || catSlug === currentCategorySlug ? 'all' : catSlug;
+
+    if (targetSlug !== 'all') {
+      const targetCat = categories.find((c) => c.slug === targetSlug);
+      if (targetCat) {
+        const treeIds = getCategoryTreeIds(targetCat._id);
+        // Nếu đang có series mà series không thuộc danh mục mới thì mới bỏ series
+        const currentSeriesSlug = next.get('series');
+        if (currentSeriesSlug) {
+          const pl = productLines.find((item) => item.slug === currentSeriesSlug);
+          if (pl && !treeIds.includes(pl.categoryId)) {
+            next.delete('series');
+          }
+        }
+      }
+    }
+
+    const queryStr = next.toString();
+    navigate(`/category/${targetSlug}${queryStr ? `?${queryStr}` : ''}`);
+  };
+
+  // Chọn thương hiệu: giữ nguyên danh mục và các bộ lọc khác (price, storage, sort, q)
   const handleBrandSelect = (bSlug: string | null) => {
     const next = new URLSearchParams(searchParams);
-    if (bSlug) {
-      next.set('brand', bSlug);
+    const nextBrandSlug = bSlug && bSlug === selectedBrandSlug ? null : bSlug;
+
+    if (nextBrandSlug) {
+      next.set('brand', nextBrandSlug);
+      const brandObj = brands.find((b) => b.slug === nextBrandSlug);
+      const currentSeriesSlug = next.get('series');
+      if (currentSeriesSlug && brandObj) {
+        const pl = productLines.find((item) => item.slug === currentSeriesSlug);
+        if (pl && pl.brandId !== brandObj._id) {
+          next.delete('series');
+        }
+      }
     } else {
       next.delete('brand');
     }
-    next.delete('series');
+
     next.delete('page');
     setSearchParams(next);
   };
 
   const handleProductLineSelect = (plSlug: string | null) => {
     const next = new URLSearchParams(searchParams);
-    if (plSlug) {
-      next.set('series', plSlug);
+    const nextSeries =
+      plSlug && plSlug === selectedProductLineSlug ? null : plSlug;
+    if (nextSeries) {
+      next.set('series', nextSeries);
     } else {
       next.delete('series');
     }
@@ -209,22 +292,14 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
         // Chỉ hiển thị sản phẩm đang kinh doanh (isActive = true)
         if (!p.isActive) return false;
 
-        // Category filter
-        if (targetCategoryIds.length > 0) {
-          if (!p.categoryId || !targetCategoryIds.includes(p.categoryId)) {
-            return false;
-          }
+        // Category filter (khớp trực tiếp hoặc qua ProductLine)
+        if (!productMatchesCategoryIds(p, targetCategoryIds)) {
+          return false;
         }
 
-        // Brand filter
-        if (selectedBrandSlug) {
-          const brandObj = brands.find((b) => b.slug === selectedBrandSlug);
-          if (brandObj && p.brandId !== brandObj._id) {
-            return false;
-          }
-          if (!brandObj && !p.name.toLowerCase().includes(selectedBrandSlug)) {
-            return false;
-          }
+        // Brand filter (khớp trực tiếp hoặc qua ProductLine)
+        if (!productMatchesBrandSlug(p, selectedBrandSlug)) {
+          return false;
         }
 
         // ProductLine (Series) filter: Khớp theo ID cấp cha/con hoặc theo tên Series
@@ -409,8 +484,53 @@ export const CategoryPage: React.FC<CategoryPageProps> = ({
         </div>
       </div>
 
-      {/* ================= BRAND FILTER PILLS (Clickbuy Style) ================= */}
+      {/* ================= CATEGORY & BRAND FILTER PILLS ================= */}
       <div className="bg-white border border-border-subtle rounded-xl p-4 shadow-xs mb-4">
+        {/* Danh mục (kết hợp trực tiếp với Thương hiệu, Giá, Bộ nhớ mà không reset) */}
+        {categoryPills.length > 0 && (
+          <div className="mb-3 pb-3 border-b border-border-subtle/70">
+            <div className="flex items-center gap-2 mb-2.5">
+              <span className="material-symbols-outlined text-primary text-[18px]">
+                apps
+              </span>
+              <span className="text-xs font-bold text-text-primary uppercase tracking-wider">
+                Danh mục sản phẩm:
+              </span>
+            </div>
+            <div className="flex items-center gap-2 overflow-x-auto thin-scrollbar pt-1 pb-1">
+              <button
+                type="button"
+                onClick={() => handleCategorySelect('all')}
+                className={`h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold leading-none whitespace-nowrap transition-all cursor-pointer ${
+                  isAllCategories
+                    ? 'border-primary ring-2 ring-primary/20 bg-blue-50 text-primary shadow-xs font-bold'
+                    : 'border-border-subtle text-slate-700 bg-white hover:border-primary hover:text-primary hover:bg-slate-50'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]">grid_view</span>
+                <span>Tất cả danh mục</span>
+              </button>
+              {categoryPills.map((cat) => {
+                const isSelected = !isAllCategories && currentCategorySlug === cat.slug;
+                return (
+                  <button
+                    key={cat._id}
+                    type="button"
+                    onClick={() => handleCategorySelect(cat.slug)}
+                    className={`h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold leading-none whitespace-nowrap transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-primary ring-2 ring-primary/20 bg-blue-50 text-primary shadow-xs font-bold'
+                        : 'border-border-subtle text-slate-700 bg-white hover:border-primary hover:text-primary hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-primary text-[18px]">

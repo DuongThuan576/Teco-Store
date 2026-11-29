@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Brand, Category, Product } from '../types/api';
 import { HeroSection } from '../components/HeroSection';
@@ -32,6 +32,14 @@ export const HomePage: React.FC<HomePageProps> = ({
   onToggleCompare,
 }) => {
   const navigate = useNavigate();
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
+
+  const handleClearAllHomeFilters = () => {
+    setSelectedCategoryId(null);
+    setSelectedBrandId(null);
+    onClearFilters();
+  };
 
   return (
     <>
@@ -61,22 +69,16 @@ export const HomePage: React.FC<HomePageProps> = ({
         brands={brands}
         loading={loading}
         error={error}
-        selectedCategoryId={null}
+        selectedCategoryId={selectedCategoryId}
         onSelectCategory={(catId) => {
-          const targetCat = categories.find((c) => c._id === catId);
-          if (targetCat) {
-            navigate(`/category/${targetCat.slug}`);
-          }
+          setSelectedCategoryId((prev) => (prev === catId ? null : catId));
         }}
-        selectedBrandId={null}
+        selectedBrandId={selectedBrandId}
         onSelectBrand={(brandId) => {
-          const targetBrand = brands.find((b) => b._id === brandId);
-          if (targetBrand) {
-            navigate(`/category/dien-thoai?brand=${targetBrand.slug}`);
-          }
+          setSelectedBrandId((prev) => (prev === brandId ? null : brandId));
         }}
         searchQuery={searchQuery}
-        onClearFilters={onClearFilters}
+        onClearFilters={handleClearAllHomeFilters}
         onSelectProduct={(product) => {
           navigate(`/product/${product.slug}`);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -89,12 +91,9 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* Official Brands Showcase */}
       <BrandsShowcase
         brands={brands}
-        selectedBrandId={null}
+        selectedBrandId={selectedBrandId}
         onSelectBrand={(brandId) => {
-          const targetBrand = brands.find((b) => b._id === brandId);
-          if (targetBrand) {
-            navigate(`/category/dien-thoai?brand=${targetBrand.slug}`);
-          }
+          setSelectedBrandId((prev) => (prev === brandId ? null : brandId));
         }}
       />
     </>

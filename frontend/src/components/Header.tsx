@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Category, Product, User } from '../types/api';
 import { authApi } from '../services/api';
 import { CATEGORY_ICONS } from './HeroSection';
@@ -24,7 +24,18 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
+
+  // Giữ nguyên các bộ lọc hiện tại (brand, price, storage, sort, q) khi chuyển danh mục trên Header
+  const navigateToCategoryPreservingFilters = (targetCatSlug: string) => {
+    const currentParams = new URLSearchParams(location.search);
+    currentParams.delete('page');
+    currentParams.delete('series');
+    const queryStr = currentParams.toString();
+    navigate(`/category/${targetCatSlug}${queryStr ? `?${queryStr}` : ''}`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleHeaderLogout = async () => {
     setLoggingOut(true);
@@ -336,10 +347,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Tất cả sản phẩm */}
             <button
               type="button"
-              onClick={() => {
-                navigate('/category/all');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onClick={() => navigateToCategoryPreservingFilters('all')}
               className="h-8 text-text-secondary hover:text-primary inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap transition-colors duration-150 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">grid_view</span>
@@ -354,10 +362,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   key={cat._id}
                   type="button"
-                  onClick={() => {
-                    navigate(`/category/${cat.slug}`);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
+                  onClick={() => navigateToCategoryPreservingFilters(cat.slug)}
                   className="h-8 text-text-secondary hover:text-primary inline-flex items-center justify-center gap-1.5 leading-none whitespace-nowrap transition-colors duration-150 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]">
