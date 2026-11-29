@@ -30,7 +30,13 @@ function formatVnpPayDate(raw?: string | null): string {
   return `${hh}:${mm}:${ss} - ${d}/${m}/${y}`;
 }
 
-export const PaymentReturnPage: React.FC = () => {
+interface PaymentReturnPageProps {
+  onPaymentSuccess?: (message: string) => void;
+}
+
+export const PaymentReturnPage: React.FC<PaymentReturnPageProps> = ({
+  onPaymentSuccess,
+}) => {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -76,6 +82,12 @@ export const PaymentReturnPage: React.FC = () => {
       .then(async (res) => {
         if (!isMounted) return;
         setVerifyResult(res);
+
+        if (res.valid && res.vnpayReportedSuccess && onPaymentSuccess) {
+          onPaymentSuccess(
+            'Thanh toán VNPay thành công! Đơn hàng của bạn đã được xác nhận thanh toán.',
+          );
+        }
 
         // Nếu người dùng đang đăng nhập và có orderId, tải chi tiết đơn hàng để hiển thị đầy đủ
         if (res.orderId && getAccessToken()) {

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { BackendCart, Brand, Category, Product, ProductVariant, CartItem, ProductLine, User } from './types/api';
-import { authApi, brandsApi, categoriesApi, productLinesApi, productsApi, cartApi, getAccessToken, registerConfirmHandler } from './services/api';
+import { authApi, brandsApi, categoriesApi, productLinesApi, productsApi, cartApi, usersApi, getAccessToken, registerConfirmHandler } from './services/api';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { HomePage } from './pages/HomePage';
@@ -45,6 +45,8 @@ export const App: React.FC = () => {
   });
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastVariant, setToastVariant] = useState<'blue' | 'green'>('blue');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -157,14 +159,14 @@ export const App: React.FC = () => {
         if (isMounted) setLoading(false);
       });
 
-    // Check if token exists, load current profile
+    // Check if token exists, load current full profile (including fullName & phone) from /users/me
     if (getAccessToken()) {
       setAuthChecking(true);
-      authApi
-        .getProfile()
-        .then((res) => {
-          if (isMounted && res.user) {
-            setCurrentUser(res.user);
+      usersApi
+        .getMe()
+        .then((userProfile) => {
+          if (isMounted && userProfile) {
+            setCurrentUser(userProfile);
           }
         })
         .catch(() => {
@@ -195,11 +197,16 @@ export const App: React.FC = () => {
     setProductLines(productLinesData);
   };
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, variant: 'blue' | 'green' = 'blue') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastVariant(variant);
     setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 3500);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3000);
   };
 
   // Thay thế hộp thoại alert() mặc định của trình duyệt bằng Toast thông báo xanh dương hiện đại
@@ -326,20 +333,43 @@ export const App: React.FC = () => {
   };
 
   const renderBlueToast = () => {
+    const isGreen = toastVariant === 'green';
     return (
       <>
         {toastMessage && (
-          <div className="fixed top-5 right-5 z-[110] max-w-sm w-full sm:w-auto min-w-[310px] bg-white border border-blue-200 rounded-2xl shadow-2xl shadow-blue-900/15 overflow-hidden transition-all duration-200">
-            <div className="h-1.5 w-full bg-gradient-to-r from-[#0B3B78] via-[#005ab6] to-[#0472e3]" />
+          <div
+            className={`fixed top-5 right-5 z-[110] max-w-sm w-full sm:w-auto min-w-[310px] bg-white rounded-2xl shadow-2xl overflow-hidden transition-all duration-200 ${
+              isGreen
+                ? 'border border-emerald-200 shadow-emerald-900/15'
+                : 'border border-blue-200 shadow-blue-900/15'
+            }`}
+          >
+            <div
+              className={`h-1.5 w-full ${
+                isGreen
+                  ? 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-500'
+                  : 'bg-gradient-to-r from-[#0B3B78] via-[#005ab6] to-[#0472e3]'
+              }`}
+            />
             <div className="p-3.5 sm:p-4 flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#005ab6] to-[#0472e3] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <div
+                className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 shadow-sm ${
+                  isGreen
+                    ? 'bg-gradient-to-br from-emerald-600 to-emerald-500'
+                    : 'bg-gradient-to-br from-[#005ab6] to-[#0472e3]'
+                }`}
+              >
                 <span className="material-symbols-outlined text-[20px]">
-                  notifications_active
+                  {isGreen ? 'check_circle' : 'notifications_active'}
                 </span>
               </div>
               <div className="flex-1 min-w-0 pr-1">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-600">
-                  Thông báo TecoStore
+                <div
+                  className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                    isGreen ? 'text-emerald-600' : 'text-blue-600'
+                  }`}
+                >
+                  {isGreen ? 'Thanh toán thành công' : 'Thông báo TecoStore'}
                 </div>
                 <p className="text-xs font-semibold text-slate-800 mt-0.5 leading-relaxed">
                   {toastMessage}
@@ -348,7 +378,11 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setToastMessage(null)}
-                className="w-6 h-6 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                className={`w-6 h-6 rounded-lg text-slate-400 flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  isGreen
+                    ? 'hover:text-emerald-600 hover:bg-emerald-50'
+                    : 'hover:text-blue-600 hover:bg-blue-50'
+                }`}
                 title="Đóng thông báo"
               >
                 ✕
@@ -596,8 +630,22 @@ export const App: React.FC = () => {
           />
 
           {/* 8. Trang Kết quả thanh toán VNPay: /payment/vnpay-return */}
-          <Route path="/payment/vnpay-return" element={<PaymentReturnPage />} />
-          <Route path="/vnpay-return" element={<PaymentReturnPage />} />
+          <Route
+            path="/payment/vnpay-return"
+            element={
+              <PaymentReturnPage
+                onPaymentSuccess={(msg) => showToast(msg, 'green')}
+              />
+            }
+          />
+          <Route
+            path="/vnpay-return"
+            element={
+              <PaymentReturnPage
+                onPaymentSuccess={(msg) => showToast(msg, 'green')}
+              />
+            }
+          />
 
           {/* Fallback route */}
           <Route

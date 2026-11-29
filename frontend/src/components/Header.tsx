@@ -216,7 +216,10 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="text-body-sm font-body-strong text-text-primary flex items-center gap-0.5">
                       <span className="truncate">
                         {currentUser
-                          ? currentUser.fullName || currentUser.fullname || 'Thành viên'
+                          ? currentUser.fullName ||
+                            currentUser.fullname ||
+                            currentUser.email?.split('@')[0] ||
+                            'Khách hàng'
                           : 'Đăng nhập'}
                       </span>
                       {currentUser && (
@@ -240,7 +243,10 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50/70 text-left transition-colors cursor-pointer block border-b border-border-subtle/60"
                       >
                         <span className="font-extrabold text-text-primary block truncate">
-                          {currentUser.fullName || currentUser.fullname || 'Thành viên'}
+                          {currentUser.fullName ||
+                            currentUser.fullname ||
+                            currentUser.email?.split('@')[0] ||
+                            'Khách hàng'}
                         </span>
                         <span className="text-[11px] text-primary font-semibold flex items-center justify-between mt-0.5">
                           <span>Quản lý tài khoản</span>

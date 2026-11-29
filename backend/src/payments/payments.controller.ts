@@ -1,6 +1,7 @@
 
 import {
-    Param,
+    Query,
+    Res,
     Get,
     Body,
     Controller,
@@ -9,7 +10,7 @@ import {
     UseGuards,
 } from '@nestjs/common';
 
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 
 import { PaymentsService } from './payments.service';
 import { CreatePaymentUrlDto } from './create-payment-url.dto';
@@ -53,10 +54,30 @@ export class PaymentsController {
 
 
     @Get('vnpay/return')
-    async vnpayReturn(@Req() req: Request) {
-        return this.paymentsService.handleVnpayReturn(
-            req.query as Record<string, unknown>,
-        );
+    async vnpayReturn(
+      @Query() query: Record<string, unknown>,
+      @Res() res: Response,
+    ) {
+      const result =
+        await this.paymentsService.handleVnpayReturn(query);
+
+      const frontendUrl = process.env.FRONTEND_URL;
+
+      if (!frontendUrl) {
+        throw new Error('FRONTEND_URL is not configured');
+      }
+
+      const redirectUrl = new URL(
+        '/payment/result',
+        frontendUrl,
+      );
+
+      redirectUrl.searchParams.set(
+        'status',
+        result.valid ? 'pending_verification' : 'invalid',
+      );
+
+      return res.redirect(302, redirectUrl.toString());
     }
 
 

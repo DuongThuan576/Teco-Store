@@ -1764,7 +1764,7 @@ export const AdminPermissionsPage: React.FC<{ currentUser: User }> = ({ currentU
                 {currentUser.fullName || 'Quản trị viên'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[10px] uppercase">
-                {currentUser.role === 'admin' ? 'Super Admin' : 'Operations Employee'}
+                {currentUser.role === 'admin' ? 'Admin' : 'Employee'}
               </span>
             </div>
             <p className="text-slate-500 mt-0.5">Email định danh: {currentUser.email}</p>
@@ -1781,7 +1781,7 @@ export const AdminPermissionsPage: React.FC<{ currentUser: User }> = ({ currentU
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase text-slate-400">
               <th className="py-3.5 px-4">Phân hệ nghiệp vụ</th>
-              <th className="py-3.5 px-4">Super Admin (admin)</th>
+              <th className="py-3.5 px-4">Quản trị viên (admin)</th>
               <th className="py-3.5 px-4">Nhân viên (employee)</th>
               <th className="py-3.5 px-4">Khách hàng (customer)</th>
             </tr>
