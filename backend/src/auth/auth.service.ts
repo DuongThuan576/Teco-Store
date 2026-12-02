@@ -13,7 +13,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthSession } from './schemas/auth-session.schema';
 import { PasswordReset } from './schemas/password-reset.schema';
 import { ForgotPasswordDto } from './forgot-password.dto';
-import { MailService } from './mail.service';
+import { MailService } from '../mail/mail.service';
 
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
@@ -466,7 +466,7 @@ export class AuthService {
             .update(resetToken)
             .digest('hex');
 
-        // 3. Token hết hạn sau 5 phút
+        // 3. Token hết hạn sau 15 phút
         const expiresAt = new Date(
             Date.now() + 15 * 60 * 1000,
         );

@@ -12,10 +12,11 @@ import { AuthSessionSchema, AuthSession } from './schemas/auth-session.schema';
 import { AbilityFactory } from './authorization/ability/ability.factory';
 import { PoliciesGuard } from './authorization/policies/guards/policies.guard';
 import { PasswordResetSchema, PasswordReset } from './schemas/password-reset.schema';
-import { MailService } from './mail.service';
+import { MailModule } from '../mail/mail.module';
 
 @Module({
   imports: [
+    MailModule,
     MongooseModule.forFeature([
       {
         name: User.name,
@@ -47,7 +48,7 @@ import { MailService } from './mail.service';
       },
     }),
   ],
-  providers: [AuthService, MailService, JwtAuthGuard, PoliciesGuard, AbilityFactory],
+  providers: [AuthService, JwtAuthGuard, PoliciesGuard, AbilityFactory],
   controllers: [AuthController],
   exports: [
     AuthService,
